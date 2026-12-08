@@ -18,6 +18,10 @@ data_folder, images_folder = get_output_folders()
 # lower bound: above the rounding noise of the solver output
 EPS_FLOOR = {"log_mse_split": 1e-10, "mse": 1e-16}
 LOG_FLOOR = 1e-40  # same clamp for pTimeN and pTime0; the Fortran output clamps them differently
+PARAMETER_BOUNDS = {
+    "linear": {"slope": (-0.5, 0.5)},
+    "gauss": {"A": (-4, 4), "sigma": (4, 6)},
+}
 
 def plot_convergence(histories, labels, path, title=None, log_scale=True):
     """
@@ -112,6 +116,13 @@ class MultipleOptimizer:
                 return False
         return True
 
+    @staticmethod
+    def _candidate_params(profile, values):
+        profile_type = profile['type']
+        params = profile['params'].copy()
+        params.update(zip(PARAMETER_BOUNDS[profile_type], values))
+        return params
+
     def raw_loss(self, theta, profile_name):
         """
         Discrepancy between the candidate and the reference model
@@ -129,24 +140,7 @@ class MultipleOptimizer:
         N_value = self.N_ref
         profile = next((p for p in self.profiles if p['name'] == profile_name), None)
 
-        # Create new params dictionary based on profile type
-        params = profile['params'].copy()
-
-        if profile['type'] == "linear":
-            if len(theta) >= 1:
-                params['slope'] = theta[0]
-
-        elif profile['type'] == "gauss":
-            param_idx = 0
-            if param_idx < len(theta):
-                params['A'] = theta[param_idx]
-                param_idx += 1
-            if param_idx < len(theta):
-                params['sigma'] = theta[param_idx]
-                param_idx += 1
-            if param_idx < len(theta):
-                params['k'] = theta[param_idx]
-                param_idx += 1
+        params = self._candidate_params(profile, theta)
 
         # Run Fortran program for this params
         result = self.solver.run_fp(
@@ -290,38 +284,10 @@ class MultipleOptimizer:
 
             # Define optimization space based on profile type
 
-            if profile["type"] == "linear":
-                space = [
-                    {
-                        "name": "slope",
-                        "type": "continuous",
-                        "domain": (-0.5, 0.5),
-                        "dimensionality": 1,
-                    }
-                ]
-
-            elif profile['type'] == "gauss":
-                space = [
-                    {
-                        "name": "A",
-                        "type": "continuous",
-                        "domain": (-4, 4),
-                        "dimensionality": 1,
-
-                    },
-                    {
-                        "name": "sigma",
-                        "type": "continuous",
-                        "domain": (4, 6),
-                        "dimensionality": 1,
-                    },
-                    {"name": "k",
-                     "type": "continuous",
-                     "domain": (-0.5, 0.5),
-                     "dimensionality": 1
-                     }
-
-                ]
+            space = [
+                {"name": name, "type": "continuous", "domain": bounds, "dimensionality": 1}
+                for name, bounds in PARAMETER_BOUNDS[profile['type']].items()
+            ]
 
             logger.info(
                 f"\nStarting optimization for {profile['label']} (Experiment {self.experiment_id})")
@@ -387,25 +353,7 @@ class MultipleOptimizer:
                     best_params = bo.x_opt
                     opt_loss = bo.fx_opt
 
-                    optimized_params = profile['params'].copy()
-
-                    if profile['type'] == "linear":
-                        if len(best_params) >= 1:
-                            optimized_params['slope'] = best_params[0]
-
-                    elif profile['type'] == "gauss":
-                        param_idx = 0
-                        if param_idx < len(best_params):
-                            optimized_params['A'] = best_params[param_idx]
-                            param_idx += 1
-
-                        if param_idx < len(best_params):
-                            optimized_params['sigma'] = best_params[param_idx]
-                            param_idx += 1
- 
-                        if param_idx < len(best_params):
-                            optimized_params['k'] = best_params[param_idx]
-                            param_idx += 1
+                    optimized_params = self._candidate_params(profile, best_params)
 
                     # Print the current best result
                     logger.info(
@@ -440,24 +388,6 @@ class MultipleOptimizer:
                 plot_convergence([history], [self.loss], os.path.join(img_folder, hist_name),
                                  title=f'{profile["label"]} (Experiment {self.experiment_id})')
 
-            optimized_params = profile['params'].copy()
-            if profile['type'] == "linear":
-                if len(best_params) >= 1:
-                    optimized_params['slope'] = best_params[0]
-
-            elif profile['type'] == "gauss":
-                param_idx = 0
-                if param_idx < len(best_params):
-                    optimized_params['A'] = best_params[param_idx]
-                    param_idx += 1
-
-                if param_idx < len(best_params):
-                    optimized_params['sigma'] = best_params[param_idx]
-                    param_idx += 1
-
-                if param_idx < len(best_params):
-                    optimized_params['k'] = best_params[param_idx]
-                    param_idx += 1
 
             best_result = self.solver.run_fp(
                 self.N_ref, profile['type'], optimized_params,

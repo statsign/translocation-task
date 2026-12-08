@@ -13,7 +13,7 @@ data_folder, images_folder = get_output_folders()
 class FokkerPlanckSolver:
     PROFILE_DEFAULTS = {
         "linear": {"slope": -0.01, "c": 0},
-        "gauss": {"A": -1, "mu": 20, "sigma": 5, "k": 0},
+        "gauss": {"A": -1, "mu": 20, "sigma": 5},
     }
     def __init__(self):
         '''
@@ -79,10 +79,8 @@ class FokkerPlanckSolver:
 
             elif profile_type == "gauss":
                 p = {**self.PROFILE_DEFAULTS["gauss"], **params}
-                A, mu, sigma, k = p['A'], p['mu'], p['sigma'], p['k']
-                return i*k + A * np.exp(-((i - mu)**2) / (2 * sigma**2))
-
-            # When A == 0, turns into linear
+                A, mu, sigma = p['A'], p['mu'], p['sigma']
+                return A * np.exp(-((i - mu)**2) / (2 * sigma**2))
 
             else:
                 return -i/100  # Default linear profile
